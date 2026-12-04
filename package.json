@@ -1,0 +1,18 @@
+{
+  "name": "qwik-qrl-priority-repro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build --ssr src/entry.preview.tsx",
+    "preview": "npm run build && vite preview --port 4173",
+    "dev": "vite --mode ssr"
+  },
+  "devDependencies": {
+    "@qwik.dev/core": "https://pkg.pr.new/QwikDev/qwik/@qwik.dev/core@b0aaec6af",
+    "@qwik.dev/router": "https://pkg.pr.new/QwikDev/qwik/@qwik.dev/router@b0aaec6af",
+    "@types/node": "25.6.0",
+    "typescript": "5.9.3",
+    "vite": "8.2.4",
+    "vite-tsconfig-paths": "^4.2.1"
+  }
+}
