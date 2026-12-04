@@ -15,6 +15,9 @@ A dynamic dependency (a QRL edge: a `component$`'s render, a task, a handler) ge
 so that segment's own QRL edges get 0.99 again, at any depth. Every bundle reachable from a QRL that ran is preloaded
 without `fetchpriority="low"`, so Chrome fetches it at **High**.
 
+**Live:** https://intellix.github.io/qwik-qrl-priority-repro/ (open in Chrome; the table fills in once the idle
+preloader runs, about a second after load).
+
 ## The repro
 
 - `src/components/chain/level-1.tsx` … `level-6.tsx`: each `LevelN` is a `component$` in its own module that renders
@@ -30,6 +33,9 @@ without `fetchpriority="low"`, so Chrome fetches it at **High**.
 npm install
 npm run preview   # builds, then serves http://localhost:4173
 ```
+
+The live page is the same app pre-rendered by Qwik Router's static adapter (`npm run build.static`, deployed by
+`.github/workflows/pages.yml`).
 
 Open the page (Chrome) and wait a second for the idle preloader. DevTools → Network → Priority shows the same thing.
 

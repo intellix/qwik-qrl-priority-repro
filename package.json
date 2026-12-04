@@ -5,7 +5,8 @@
   "scripts": {
     "build": "vite build && vite build --ssr src/entry.preview.tsx",
     "preview": "npm run build && vite preview --port 4173",
-    "dev": "vite --mode ssr"
+    "dev": "vite --mode ssr",
+    "build.static": "vite build && vite build -c adapters/static/vite.config.ts"
   },
   "devDependencies": {
     "@qwik.dev/core": "https://pkg.pr.new/QwikDev/qwik/@qwik.dev/core@b0aaec6af",
