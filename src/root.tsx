@@ -14,15 +14,16 @@ const PRELOAD_REPORT = `
   const label = async (href) => {
     try {
       const text = await (await fetch(href)).text();
-      const m = text.match(/level-(\\d) render/);
-      return m ? 'level-' + m[1] + ' render' : '';
+      const m = text.match(/render:(\\w+)/);
+      return m ? m[1] + ' render' : '';
     } catch { return ''; }
   };
   const render = () => {
     const body = document.querySelector('#preloads tbody');
     if (!body) return;
     const rows = [...seen.values()].sort((a, b) => (b.label > a.label) - (b.label < a.label) || a.href.localeCompare(b.href));
-    body.innerHTML = rows.map((r) => '<tr><td>' + r.href.split('/').pop() + '</td><td>' + (r.label || '') + '</td><td>' + (r.priority ?? '(none) = High') + '</td></tr>').join('');
+    const DEPTH = { 'ProductCard render': 0, 'DetailsDialog render': 1, 'ReviewsTab render': 2, 'ReviewForm render': 3, 'PhotoUploader render': 4, 'PhotoCropper render': 5 };
+    body.innerHTML = rows.map((r) => '<tr><td>' + r.href.split('/').pop() + '</td><td>' + (r.label || '') + '</td><td>' + (r.label in DEPTH ? DEPTH[r.label] : '') + '</td><td>' + (r.priority ?? '(none) = High') + '</td></tr>').join('');
   };
   new MutationObserver((records) => {
     for (const rec of records) for (const node of rec.addedNodes) {

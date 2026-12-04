@@ -1,9 +1,40 @@
-# Qwik preloader: "highest priority" crosses every QRL edge
+# Qwik preloader: one re-render makes every unopened level high priority
 
 A minimal reproduction for Qwik 2's preloader (`@qwik.dev/core` from `main`, `b0aaec6af`, via pkg.pr.new).
 
-When a QRL runs, its chunk is hinted at priority 1. Its dependencies inherit a priority, in
-`packages/qwik/src/core/preloader/queue.ts`:
+**Live:** https://intellix.github.io/qwik-qrl-priority-repro/ (open in Chrome; the table fills in about a second
+after load).
+
+## The repro
+
+- `src/components/product/`: `ProductCard` has a closed details dialog. Each level renders the next only when a button
+  opens it: `DetailsDialog` → `ReviewsTab` → `ReviewForm` → `PhotoUploader` → `PhotoCropper`. Each component is in
+  its own module, so `PhotoCropper`'s render is 5 QRL edges from `ProductCard`'s render.
+- `ProductCard` is rendered on the server and re-renders once in the browser when its price arrives: a
+  `useVisibleTask$` sets a signal its body reads (a fetch in a real app). **Nothing opens the dialog, and nothing
+  references it but the card's own `{open.value && <DetailsDialog />}`.**
+- `src/root.tsx`: a small inline script records every `<link rel="modulepreload">` the preloader adds (it removes
+  them once loaded) and fills the page's table: each chunk, which component's render it holds, and its
+  `fetchpriority`.
+
+## Result
+
+| contains | QRL edges from `ProductCard`'s render | fetchpriority | Chrome priority |
+| --- | --- | --- | --- |
+| ProductCard render | 0 | (none) | High |
+| DetailsDialog render | 1 | (none) | High |
+| ReviewsTab render | 2 | (none) | High |
+| ReviewForm render | 3 | (none) | High |
+| PhotoUploader render | 4 | (none) | High |
+| PhotoCropper render | 5 | (none) | High |
+
+**Control:** remove the re-render (render `{price.value}` in JSX instead of reading it in the body, or drop the
+task), and the idle preloader fetches the same six renders at **Low**.
+
+## Why
+
+When the card re-renders, its render QRL runs and its chunk is hinted at priority 1. Its dependencies inherit a
+priority in `packages/qwik/src/core/preloader/queue.ts`:
 
 ```ts
 const isHighestPriority = (bundle: BundleImport) => bundle.$priority$ >= 0.99;
@@ -11,21 +42,15 @@ const isHighestPriority = (bundle: BundleImport) => bundle.$priority$ >= 0.99;
 $priority$: isHighestPriority(bundle) ? (dep.$isStatic$ ? 1 : 0.99) : bundle.$priority$,
 ```
 
-A dynamic dependency (a QRL edge: a `component$`'s render, a task, a handler) gets 0.99. But 0.99 is still "highest",
-so that segment's own QRL edges get 0.99 again, at any depth. Every bundle reachable from a QRL that ran is preloaded
-without `fetchpriority="low"`, so Chrome fetches it at **High**.
+A QRL edge (the dialog's render, a handler, a task) gets 0.99, but 0.99 is still "highest", so that segment's own QRL
+edges get 0.99 again, at any depth. Everything reachable from a component that re-rendered is preloaded without
+`fetchpriority="low"`, so Chrome fetches it at **High**, competing with what the page needs now (images, the LCP).
 
-**Live:** https://intellix.github.io/qwik-qrl-priority-repro/ (open in Chrome; the table fills in once the idle
-preloader runs, about a second after load).
+**Expected:** a QRL edge lowers the priority below the "highest" threshold (or "highest" crosses at most one QRL
+edge), so code behind segments that haven't run (an unopened dialog's levels) preloads at Low.
 
-## The repro
-
-- `src/components/chain/level-1.tsx` … `level-6.tsx`: each `LevelN` is a `component$` in its own module that renders
-  `LevelN+1`. The render of `Level6` is 6 QRL edges from `Level1`'s module.
-- `src/components/registry.ts`: statically imports `Level1`, like an app's component registry.
-- `src/routes/index.tsx`: a `useVisibleTask$` reads the registry on load. **Nothing renders any `LevelN`.**
-- `src/root.tsx`: a small inline script records every `<link rel="modulepreload">` the preloader adds (it removes
-  them once loaded) and fills the page's table: each chunk, which level's render it holds, and its `fetchpriority`.
+In a real app every component that re-renders after load (live data, a lobby, a carousel) pulls in its whole unopened
+subtree (dialogs, menus, tabs, forms) at High. On our home page that is over 1,000 of ~1,600 JS files.
 
 ## Run
 
@@ -35,40 +60,4 @@ npm run preview   # builds, then serves http://localhost:4173
 ```
 
 The live page is the same app pre-rendered by Qwik Router's static adapter (`npm run build.static`, deployed by
-`.github/workflows/pages.yml`).
-
-Open the page (Chrome) and wait a second for the idle preloader. DevTools → Network → Priority shows the same thing.
-
-## Result
-
-| chunk | contains | fetchpriority | Chrome priority |
-| --- | --- | --- | --- |
-| … | level-1 render | (none) | High |
-| … | level-2 render | (none) | High |
-| … | level-3 render | (none) | High |
-| … | level-4 render | (none) | High |
-| … | level-5 render | (none) | High |
-| … | level-6 render | (none) | High |
-
-All six renders, none of which is on the page, are preloaded at High because one task that ran links the registry.
-
-**Expected:** a QRL edge lowers the priority below the "highest" threshold (or "highest" crosses at most one QRL edge),
-so that code reachable only through segments that haven't run preloads at Low, after what the page needs.
-
-## Why it matters
-
-In a real app with a CMS component registry (every CMS component linked statically, so a page or overlay renders
-without discovering its code one import per round trip), the registry loader runs on every page. On our home page that
-makes **1,297 of 1,602** JS files High priority. Only 237 are static imports of code that ran; the rest are 1–6 QRL
-edges away:
-
-| QRL edges from code that ran | High files | High if the rule stopped there |
-| --- | --- | --- |
-| 0 | 237 | 237 |
-| 1 | 316 | 553 |
-| 2 | 383 | 936 |
-| 3 | 210 | 1,146 |
-| 4–6 | 150 | 1,296 |
-
-Each CMS component added grows the High set by its whole QRL subtree, competing with what the page needs (images,
-the LCP).
+`.github/workflows/pages.yml`). DevTools → Network → Priority shows the same as the table.
